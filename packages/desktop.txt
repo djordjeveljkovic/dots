@@ -22,6 +22,8 @@ miniserve
 mpv
 noto-fonts-emoji
 pcmanfm
+# gvfs: trash, USB drives and phones in pcmanfm
+gvfs
 pipewire
 pipewire-alsa
 pipewire-jack
@@ -32,6 +34,8 @@ rtkit
 slurp
 swappy
 sway
+# swaybg draws the wallpaper (output * bg in sway/config)
+swaybg
 swayidle
 swayimg
 swaylock

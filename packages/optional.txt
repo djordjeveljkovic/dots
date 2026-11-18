@@ -1,0 +1,38 @@
+# optional: programs kept on laptop-pc that no profile installs. Reference list only.
+# Install what you need by hand:  sudo pacman -S --needed NAME   (AUR ones below: paru -S NAME)
+# Office and graphics
+libreoffice-fresh
+gimp
+# Games
+steam
+pingus
+# PHP from the system (mise has php 8.4 for projects)
+php-legacy
+php-legacy-gd
+php-legacy-sqlite
+php-gd
+php-sqlite
+# Version control, build and scripting
+mercurial
+subversion
+meson
+ccache
+autoconf-archive
+lua51
+lua51-luarocks
+luarocks
+tectonic
+atac
+yad
+skim
+# Android device access for adb, containers, small tools
+android-udev
+bridge-utils
+podman-compose
+ncdu
+btop
+vim
+
+# AUR (paru -S NAME):
+# android-studio antigravity google-chrome protonup-qt-bin sunbeam-bin posting calcure gcc14
+# php80 php80-cli php80-fpm php80-curl php80-gd php80-mbstring php80-mysql php80-openssl php80-pdo php80-phar
