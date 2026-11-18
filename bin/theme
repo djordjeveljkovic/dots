@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Switch every themed app between Rose Pine (dark) and Rose Pine Dawn (light).
+#
+#   theme toggle        rose-pine <-> rose-pine-dawn
+#   theme set NAME      a folder name from ~/.dot/themes/
+#   theme status        active theme
+#   theme list          available themes
+#
+# Themes are folders in ~/.dot/themes/<name>/ (one small file per app).
+# ~/.config/theme points at the active one; apps read their colors from there:
+#   sway (include), swaybar text (status.sh), alacritty (import, live reload),
+#   mako, fuzzel (include), tmux (source-file), swaylock, GTK (gsettings).
+# Neovim picks dawn/main from the terminal background when it starts.
+set -euo pipefail
+
+dot_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)
+themes_dir="$dot_dir/themes"
+current_link="$dot_dir/home/.config/theme"   # ~/.config/theme links here (not tracked by git)
+
+usage() { sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+current() { basename -- "$(readlink -- "$current_link" 2>/dev/null || echo none)"; }
+
+apply() {
+    local name=$1
+    [[ -f "$themes_dir/$name/palette.sh" ]] || { echo "No theme '$name' in $themes_dir" >&2; exit 1; }
+    ln -sfn "../../themes/$name" "$current_link"
+    # shellcheck source=/dev/null disable=SC2154  # palette.sh defines gtk_theme and color_scheme
+    source "$themes_dir/$name/palette.sh"
+    : "${gtk_theme:?}" "${color_scheme:?}"
+
+    if [[ -n "${SWAYSOCK:-}" ]] || pgrep -x sway >/dev/null; then swaymsg -q reload || true; fi
+    if command -v makoctl >/dev/null && pgrep -x mako >/dev/null; then makoctl reload || true; fi
+    if command -v tmux >/dev/null && tmux has-session 2>/dev/null; then tmux source-file ~/.config/tmux/tmux.conf || true; fi
+    if command -v gsettings >/dev/null; then
+        gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme" || true
+        gsettings set org.gnome.desktop.interface color-scheme "$color_scheme" || true
+    fi
+    command -v notify-send >/dev/null && notify-send -a theme -t 2000 "Theme" "$name" || true
+    echo "theme: $name"
+}
+
+case "${1:-status}" in
+    toggle) [[ "$(current)" == rose-pine-dawn ]] && apply rose-pine || apply rose-pine-dawn ;;
+    set) apply "${2:?Usage: theme set NAME}" ;;
+    status) current ;;
+    list) for d in "$themes_dir"/*/; do d=${d%/}; n=${d##*/}; [[ "$n" == "$(current)" ]] && echo "* $n" || echo "  $n"; done ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
