@@ -11,13 +11,11 @@
   "display": {
     "separator": "  ",
     "color": { "keys": "cyan", "title": "magenta" },
-    "key": { "width": 14 },
+    "key": { "width": 16 },
   },
   "modules": [
     "title",
     "separator",
-    { "type": "os", "key": "󰣇 OS", "format": "{pretty-name}" },
-    { "type": "host", "key": "󰌢 Host" },
     { "type": "kernel", "key": "󰌽 Kernel" },
     {
       "type": "command",
@@ -28,8 +26,6 @@
     { "type": "packages", "key": "󰏖 Packages" },
     { "type": "shell", "key": "󰆍 Shell" },
     { "type": "display", "key": "󰍹 Display" },
-    { "type": "de", "key": "󰧨 Desktop" },
-    { "type": "wm", "key": "󰖲 Window mgr" },
     { "type": "theme", "key": "󰉼 Theme" },
     { "type": "icons", "key": "󰀻 Icons" },
     { "type": "font", "key": "󰛖 Font" },
@@ -37,7 +33,8 @@
     { "type": "cpu", "key": "󰻠 CPU", "format": "{name}" },
     { "type": "gpu", "key": "󰢮 GPU", "format": "{name}" },
     { "type": "memory", "key": "󰍛 Memory" },
-    { "type": "disk", "key": "󰋊 Disk", "folders": "/" },
+    // every mounted drive (root, /home, USB sticks), one line each
+    { "type": "disk", "key": "󰋊 Disk {mountpoint}", "format": "{size-used} / {size-total} ({size-percentage}) {filesystem}" },
     "break",
     "colors",
   ],
