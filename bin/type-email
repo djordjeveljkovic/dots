@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+email_file="${XDG_CONFIG_HOME:-$HOME/.config}/sway/email.txt"
+if [[ ! -r "$email_file" ]]; then
+    notify-send 'Email shortcut' "Create $email_file with your email address."
+    exit 1
+fi
+
+email=$(<"$email_file")
+if [[ -z "$email" || "$email" == 'YOUR_EMAIL@example.com' || "$email" == *$'\n'* ]]; then
+    notify-send 'Email shortcut' "Set one email address in $email_file."
+    exit 1
+fi
+
+wtype "$email"

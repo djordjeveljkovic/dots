@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Idle and sleep behaviour for sway. Used by the power menu ($mod+Escape).
+#
+#   idle-mode normal             lock 5 min, screen off 10 min, suspend 30 min (suspend only on laptop battery)
+#   idle-mode awake              never lock, turn the screen off or suspend
+#   idle-mode screen-only        lock 5 min + screen off 10 min, never suspend
+#   idle-mode suspend-after N    like normal, but always suspend after N minutes
+#   idle-mode lid off|on         laptop: closing the lid does nothing | normal again
+#   idle-mode status             current mode, e.g. "normal" or "awake · lid-off"
+#   idle-mode restore            start the last chosen mode (sway runs this at login)
+#
+# swayidle runs as a transient user unit "idle-mode-swayidle" (systemctl --user status idle-mode-swayidle),
+# the lid inhibitor as "idle-mode-lid". Nothing is written outside ~/.local/state/idle-mode/.
+set -euo pipefail
+
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/idle-mode
+mode_file=$state_dir/mode
+idle_unit=idle-mode-swayidle
+lid_unit=idle-mode-lid
+lock_after=300 off_after=600 suspend_after=1800
+
+usage() { sed -n '2,11s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+notify() { command -v notify-send >/dev/null && notify-send -a idle-mode -t 3000 "Idle mode" "$1" || true; }
+
+# True when a laptop battery (not a mouse/keyboard battery) runs the machine.
+on_battery() {
+    local ps type scope online
+    local have_battery=0
+    for ps in /sys/class/power_supply/*; do
+        type=$(cat "$ps/type" 2>/dev/null || true)
+        scope=$(cat "$ps/scope" 2>/dev/null || true)
+        if [[ "$type" == Battery && "$scope" != Device ]]; then have_battery=1; fi
+        if [[ "$type" == Mains ]]; then
+            online=$(cat "$ps/online" 2>/dev/null || echo 0)
+            [[ "$online" == 1 ]] && return 1
+        fi
+    done
+    (( have_battery ))
+}
+
+has_lid() { compgen -G '/proc/acpi/button/lid/*' >/dev/null; }
+
+start_swayidle() {
+    local mode=$1 minutes=${2:-}
+    local lock_cmd='swaylock -f'
+    local -a args=(-w before-sleep "$lock_cmd")
+    command -v swaylock >/dev/null || { notify 'swaylock is not installed: sudo pacman -S swaylock'; lock_cmd=true; args=(-w); }
+    command -v swayidle >/dev/null || { notify 'swayidle is not installed: sudo pacman -S swayidle'; return 1; }
+
+    case "$mode" in
+        awake) ;;  # only lock before a manual suspend
+        normal|screen-only|suspend-after)
+            args+=(timeout "$lock_after" "$lock_cmd"
+                   timeout "$off_after" 'swaymsg "output * power off"' resume 'swaymsg "output * power on"')
+            case "$mode" in
+                normal) args+=(timeout "$suspend_after" "$0 _suspend-if-battery") ;;
+                suspend-after) args+=(timeout "$((minutes * 60))" 'systemctl suspend') ;;
+            esac
+            ;;
+    esac
+    systemctl --user stop "$idle_unit" 2>/dev/null || true
+    systemd-run --user --quiet --collect --unit="$idle_unit" -- swayidle "${args[@]}"
+}
+
+save() { mkdir -p -- "$state_dir"; printf '%s\n' "$*" > "$mode_file"; }
+
+set_mode() {
+    case "$1" in
+        normal|awake|screen-only) start_swayidle "$1"; save "$1" ;;
+        suspend-after)
+            [[ "${2:-}" =~ ^[0-9]+$ && "$2" -gt 0 ]] || { echo 'Usage: idle-mode suspend-after MINUTES' >&2; exit 2; }
+            start_swayidle suspend-after "$2"; save suspend-after "$2" ;;
+    esac
+}
+
+describe() {
+    case "$1" in
+        normal) echo 'Normal: lock 5 min, screen off 10 min' ;;
+        awake) echo 'Never sleep: nothing turns off' ;;
+        screen-only) echo 'Screen off after 10 min, never suspend' ;;
+        suspend-after) echo "Suspend after $2 min" ;;
+    esac
+}
+
+cmd=${1:-status}
+case "$cmd" in
+    normal|awake|screen-only)
+        set_mode "$cmd"; notify "$(describe "$cmd")" ;;
+    suspend-after)
+        set_mode suspend-after "${2:-}"; notify "$(describe suspend-after "$2")" ;;
+    restore)
+        { read -r saved minutes < "$mode_file"; } 2>/dev/null || saved=normal
+        set_mode "${saved:-normal}" ${minutes:+"$minutes"} ;;
+    lid)
+        has_lid || { echo 'This machine has no lid.' >&2; exit 1; }
+        case "${2:-}" in
+            off)
+                systemctl --user stop "$lid_unit" 2>/dev/null || true
+                systemd-run --user --quiet --collect --unit="$lid_unit" -- \
+                    systemd-inhibit --what=handle-lid-switch --who=idle-mode --why='lid ignored (idle-mode lid off)' sleep infinity
+                notify 'Lid: closing it does nothing. Watch the heat in a bag; consider: powerprofilesctl set power-saver' ;;
+            on)
+                systemctl --user stop "$lid_unit" 2>/dev/null || true
+                notify 'Lid: normal again' ;;
+            *) echo 'Usage: idle-mode lid off|on' >&2; exit 2 ;;
+        esac ;;
+    status)
+        { read -r saved minutes < "$mode_file"; } 2>/dev/null || saved=normal
+        out=${saved:-normal}; [[ -n "${minutes:-}" ]] && out+=" ${minutes}m"
+        systemctl --user is-active --quiet "$lid_unit" 2>/dev/null && out+=' · lid-off'
+        echo "$out" ;;
+    _suspend-if-battery)
+        on_battery && systemctl suspend || true ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

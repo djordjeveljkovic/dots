@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+emoji_file="$script_dir/../share/emoji-picker/emoji-test.txt"
+if [[ ! -r "$emoji_file" ]]; then
+    notify-send 'Emoji shortcut' "Missing $emoji_file."
+    exit 1
+fi
+
+selection=$(
+    awk -F '#' '
+        $1 ~ /;[[:space:]]*fully-qualified/ && NF > 1 {
+            description = $2
+            sub(/^[[:space:]]+/, "", description)
+            emoji = description
+            sub(/[[:space:]].*$/, "", emoji)
+            name = description
+            sub(/^[^[:space:]]+[[:space:]]+E[0-9.]+[[:space:]]+/, "", name)
+            print emoji "  " name
+        }
+    ' "$emoji_file" | fuzzel --dmenu --only-match --prompt='Emoji: '
+) || exit 0
+
+[[ -n "$selection" ]] || exit 0
+emoji=${selection%%  *}
+sleep 0.15
+wtype "$emoji"
