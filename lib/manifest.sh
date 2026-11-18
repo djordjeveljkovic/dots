@@ -3,7 +3,7 @@
 # What these dotfiles manage. Single list used by setup.sh, lib/link-home.sh and lib/common.sh.
 
 # home/.config/<app>  ->  ~/.config/<app>
-dot_apps=(alacritty fontconfig fuzzel htop mako mise nvim sway swayimg swaylock theme tmux wiremix yazi)
+dot_apps=(alacritty fastfetch fontconfig fuzzel htop mako mise nvim sway swayimg swaylock theme tmux wiremix yazi)
 
 # home/<file>  ->  ~/<file>
 dot_home_files=(.bashrc .bashrc.d .inputrc .bash_profile)

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
+  "logo": {
+    "type": "chafa",
+    "source": "/home/usr/.config/fastfetch/samurai-inverted.png",
+    "width": 44,
+    "height": 28,
+    "chafa": { "symbols": "ascii" },
+    "padding": { "right": 3 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "cyan", "title": "magenta" },
+    "key": { "width": 12 }
+  },
+  "modules": [
+    "title",
+    "separator",
+    { "type": "os", "key": "OS", "format": "{pretty-name}" },
+    { "type": "kernel", "key": "Kernel" },
+    { "type": "command", "key": "Installed", "text": "/home/usr/.config/fastfetch/os-age.sh" },
+    { "type": "uptime", "key": "Uptime" },
+    { "type": "cpu", "key": "CPU", "format": "{name}" },
+    { "type": "memory", "key": "Memory" },
+    { "type": "disk", "key": "Disk", "folders": "/" },
+    "colors"
+  ]
+}
