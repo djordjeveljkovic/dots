@@ -36,7 +36,7 @@ if [[ "$mode" == --setup ]]; then
         Documents/work Documents/lab
         Downloads/archives Downloads/documents Downloads/images
         Downloads/installers Downloads/other Downloads/spreadsheets Downloads/web
-        Pictures/Photos Pictures/Screenshots Pictures/Wallpapers
+        Pictures/Photos Pictures/Screenshots Pictures/Screenshots/swappy Pictures/Wallpapers
         Music
         Archive/projects
     )
@@ -105,14 +105,15 @@ audit_children() {
     done < <(find "$container" -mindepth 1 -maxdepth 1 -print0)
 }
 
-audit_children "$home" Documents Downloads Music Pictures Projects Scripts System Archive go
+audit_children "$home" Documents Downloads Music Pictures Projects Scripts System Archive Backups go
 audit_children "$home/Projects" repos local
 audit_children "$home/Projects/repos" work lab hardware
 audit_children "$home/Projects/local" work lab hardware
 audit_children "$home/System" arch
 audit_children "$home/System/arch" packages archive local README.md
 audit_children "$home/Documents" work lab
-audit_children "$home/Downloads" archives documents images installers other spreadsheets web
+audit_children "$home/Downloads" archives documents images installers other spreadsheets web \
+    access config css cv databases keys tmp
 audit_children "$home/Pictures" Photos Screenshots Wallpapers
 audit_children "$home/Scripts" bin share
 audit_children "$home/Archive" projects

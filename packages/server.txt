@@ -1,0 +1,4 @@
+# Server/VPS packages. User-facing services are enabled only after confirmation.
+openssh
+podman
+base-devel

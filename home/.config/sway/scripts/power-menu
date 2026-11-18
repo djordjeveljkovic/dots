@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Power menu ($mod+Escape): lock, sleep mode submenu, suspend, logout, reboot, shutdown.
+idle_mode=~/.dot/bin/idle-mode
+
+menu() {  # menu PROMPT LINES... -> prints the chosen line
+    local prompt=$1; shift
+    printf '%s\n' "$@" | fuzzel --dmenu --prompt="$prompt ❯ " --lines=$# --width=34
+}
+
+lock="  Lock"
+sleep_mode="  Sleep mode ▸"
+suspend="  Suspend"
+logout="  Logout"
+reboot="  Reboot"
+shutdown="  Shutdown"
+
+choice=$(menu Power "$lock" "$sleep_mode" "$suspend" "$logout" "$reboot" "$shutdown") || exit 0
+
+case "$choice" in
+    "$lock") swaylock -f ;;
+    "$suspend") systemctl suspend ;;
+    "$logout") uwsm stop ;;
+    "$reboot") systemctl reboot ;;
+    "$shutdown") systemctl poweroff ;;
+    "$sleep_mode")
+        current=$("$idle_mode" status)
+        mark() { [[ "$current" == "$1"* ]] && printf '● %s' "$2" || printf '  %s' "$2"; }
+        n=$(mark normal 'Normal (lock 5m, screen off 10m)')
+        a=$(mark awake 'Never sleep')
+        s=$(mark screen-only 'Screen off, never suspend')
+        s15=$(mark 'suspend-after 15m' 'Suspend after 15 min')
+        s30=$(mark 'suspend-after 30m' 'Suspend after 30 min')
+        s60=$(mark 'suspend-after 60m' 'Suspend after 60 min')
+        items=("$n" "$a" "$s" "$s15" "$s30" "$s60")
+        lid_off='  Lid: do nothing' lid_on='  Lid: normal'
+        if compgen -G '/proc/acpi/button/lid/*' >/dev/null; then items+=("$lid_off" "$lid_on"); fi
+        pick=$(menu "Sleep ($current)" "${items[@]}") || exit 0
+        case "$pick" in
+            "$n") "$idle_mode" normal ;;
+            "$a") "$idle_mode" awake ;;
+            "$s") "$idle_mode" screen-only ;;
+            "$s15") "$idle_mode" suspend-after 15 ;;
+            "$s30") "$idle_mode" suspend-after 30 ;;
+            "$s60") "$idle_mode" suspend-after 60 ;;
+            "$lid_off") "$idle_mode" lid off ;;
+            "$lid_on") "$idle_mode" lid on ;;
+        esac
+        ;;
+esac

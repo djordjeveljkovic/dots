@@ -1,0 +1,7 @@
+# Profiles for this machine (hostname: laptop-pc, HP Pavilion Gaming 15), applied by: ./setup.sh setup
+base
+desktop
+laptop
+learn
+dev
+virt

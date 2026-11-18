@@ -1,159 +1,146 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 
 dot_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=lib/manifest.sh
+source "$dot_dir/lib/manifest.sh"
 home=${HOME:?HOME must be set}
-config_home=${XDG_CONFIG_HOME:-"$home/.config"}
-mode=${1:-check}
+host=$(hostnamectl hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo unknown)
+host_profiles="$dot_dir/hosts/$host/profiles"
 
-usage() { printf 'Usage: %s [setup|check]\n' "${0##*/}"; }
-if (( $# > 1 )); then usage >&2; exit 2; fi
-case "$mode" in
-    setup|check) ;;
+usage() {
+    cat <<EOF
+Usage:
+  setup.sh check                          read-only report: packages, links, services, home layout
+  setup.sh link [--not-bare]              link home/ into \$HOME (asks before replacing anything)
+  setup.sh setup [profile...] [--not-bare]
+                                          install profile(s); without a profile, use hosts/$host/profiles
+  setup.sh clean <profile>                propose removal of what setup added for that profile
+
+Profiles: ${dot_profiles[*]}
+  (desktop and server do not include base; list it too, as hosts/*/profiles does. Old names: sway = desktop, workstation = server)
+setup and link refuse an already-configured home unless --not-bare is given.
+EOF
+}
+
+# Old profile names keep working.
+canonical_profile() {
+    case "$1" in
+        sway) echo desktop ;;
+        workstation) echo server ;;
+        *) echo "$1" ;;
+    esac
+}
+
+is_profile() {
+    local p
+    for p in "${dot_profiles[@]}"; do [[ "$p" == "$1" ]] && return 0; done
+    return 1
+}
+
+looks_configured() {
+    [[ -L "$home/.bashrc" || -L "$home/.bash_profile" || -L "$home/.bashrc.d" ]] && return 0
+    local item
+    for item in alacritty sway nvim tmux; do
+        [[ -e "${XDG_CONFIG_HOME:-$home/.config}/$item" ]] && return 0
+    done
+    [[ -e "$home/Scripts/bin/clipboard-history" ]]
+}
+
+check_state() {
+    local p target link pkg manifest ledger
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    printf 'System: %s (host: %s)\n' "${PRETTY_NAME:-unknown}" "$host"
+    if [[ -f "$host_profiles" ]]; then
+        printf 'Host profiles (%s): %s\n' "${host_profiles#"$dot_dir"/}" "$(sed '/^[[:space:]]*\(#.*\)\?$/d' "$host_profiles" | tr '\n' ' ')"
+    else
+        printf 'Host profiles: none (create hosts/%s/profiles)\n' "$host"
+    fi
+    command -v pacman >/dev/null || { echo 'ERROR: pacman missing (Arch Linux required).'; return 1; }
+    for p in "${dot_profiles[@]}"; do
+        manifest="$dot_dir/packages/$p.txt"
+        printf '\n%s packages:\n' "$p"
+        while IFS= read -r pkg; do
+            [[ -z "$pkg" || "$pkg" == \#* ]] && continue
+            if pacman -Qq "$pkg" >/dev/null 2>&1; then printf '  installed: %s\n' "$pkg"
+            elif [[ -f "$dot_dir/hosts/$host/packages.skip" ]] && sed 's/[[:space:]]*#.*//' "$dot_dir/hosts/$host/packages.skip" | grep -qxF -- "$pkg"; then
+                printf '  skipped on this host: %s\n' "$pkg"
+            else printf '  missing: %s\n' "$pkg"; fi
+        done < "$manifest"
+        ledger=${XDG_STATE_HOME:-$home/.local/state}/dot/profiles/$p.packages
+        if [[ -f "$ledger" ]]; then printf '  ownership ledger: %s entries\n' "$(wc -l < "$ledger")"; else printf '  ownership ledger: none\n'; fi
+    done
+    printf '\nConfiguration links:\n'
+    for target in "${dot_home_files[@]}"; do
+        if [[ -L "$home/$target" && "$(readlink -f "$home/$target" 2>/dev/null || true)" == "$(readlink -f "$dot_dir/home/$target")" ]]; then
+            printf '  linked: ~/%s\n' "$target"
+        else
+            printf '  not linked: ~/%s\n' "$target"
+        fi
+    done
+    for target in "${dot_apps[@]}"; do
+        link="${XDG_CONFIG_HOME:-$home/.config}/$target"
+        if [[ -L "$link" && "$(readlink -f "$link" 2>/dev/null || true)" == "$(readlink -f "$dot_dir/home/.config/$target")" ]]; then printf '  linked: %s\n' "$link"; else printf '  not linked: %s\n' "$link"; fi
+    done
+    printf '\nServices:\n'
+    for p in sshd firewalld caddy; do
+        if systemctl is-enabled "$p" >/dev/null 2>&1; then printf '  enabled: %s\n' "$p"; else printf '  disabled/unknown: %s\n' "$p"; fi
+    done
+    printf '\nHome layout:\n'
+    "$dot_dir/bin/organize-home" --check || true
+}
+
+# desktop/server have their own script; the rest only install packages.
+run_profile() {
+    if [[ -x "$dot_dir/lib/profile-$1.sh" ]]; then "$dot_dir/lib/profile-$1.sh" "$2"; else "$dot_dir/lib/profile-packages.sh" "$1" "$2"; fi
+}
+
+refuse_if_configured() {
+    if looks_configured; then
+        printf 'Existing home setup detected. Review it with "%s/setup.sh check".\n' "$dot_dir" >&2
+        printf 'To continue on this non-bare home, rerun: %s/setup.sh %s --not-bare\n' "$dot_dir" "$1" >&2
+        exit 2
+    fi
+}
+
+(( $# )) || { usage >&2; exit 2; }
+action=$1; shift
+case "$action" in
     -h|--help|help) usage; exit 0 ;;
+    check)
+        (( $# == 0 )) || { usage >&2; exit 2; }
+        check_state
+        ;;
+    link)
+        allow_existing=0
+        if (( $# )); then [[ $# == 1 && "$1" == --not-bare ]] || { usage >&2; exit 2; }; allow_existing=1; fi
+        (( allow_existing )) || refuse_if_configured link
+        "$dot_dir/lib/link-home.sh" --not-bare
+        ;;
+    setup)
+        allow_existing=0
+        profiles=()
+        for arg in "$@"; do
+            if [[ "$arg" == --not-bare ]]; then allow_existing=1; continue; fi
+            p=$(canonical_profile "$arg")
+            is_profile "$p" || { printf 'Unknown profile: %s\n' "$arg" >&2; usage >&2; exit 2; }
+            profiles+=("$p")
+        done
+        if (( ${#profiles[@]} == 0 )); then
+            [[ -f "$host_profiles" ]] || { printf 'No profile given and no %s\n' "$host_profiles" >&2; usage >&2; exit 2; }
+            mapfile -t profiles < <(sed '/^[[:space:]]*\(#.*\)\?$/d' "$host_profiles")
+            printf 'Using profiles for host %s: %s\n' "$host" "${profiles[*]}"
+            for p in "${profiles[@]}"; do is_profile "$p" || { printf 'Unknown profile in %s: %s\n' "$host_profiles" "$p" >&2; exit 2; }; done
+        fi
+        (( allow_existing )) || refuse_if_configured "setup ${profiles[*]}"
+        for p in "${profiles[@]}"; do run_profile "$p" install; done
+        ;;
+    clean)
+        (( $# == 1 )) || { usage >&2; exit 2; }
+        p=$(canonical_profile "$1")
+        is_profile "$p" || { printf 'Unknown profile: %s\n' "$1" >&2; usage >&2; exit 2; }
+        run_profile "$p" clean
+        ;;
     *) usage >&2; exit 2 ;;
 esac
-
-issues=0
-report_error() { printf 'ERROR: %s\n' "$*"; issues=$((issues + 1)); }
-
-printf 'Official Arch packages (%s):\n' "$dot_dir/packages.txt"
-if ! command -v pacman >/dev/null 2>&1; then
-    report_error 'pacman is unavailable; package state cannot be checked.'
-else
-    missing=()
-    while IFS= read -r pkg || [[ -n "$pkg" ]]; do
-        [[ -z "$pkg" || "$pkg" == \#* ]] && continue
-        if ! pacman -Q "$pkg" >/dev/null 2>&1; then missing+=("$pkg"); fi
-    done < "$dot_dir/packages.txt"
-    if ((${#missing[@]})); then
-        printf 'Missing official packages: %s\n' "${missing[*]}"
-        if [[ "$mode" == setup ]]; then
-            if ! sudo pacman -S --needed "${missing[@]}"; then report_error 'pacman installation failed.'; fi
-        fi
-    else
-        printf 'All declared official packages are installed.\n'
-    fi
-fi
-
-printf '\nAUR packages (manual review only):\n'
-while IFS= read -r pkg || [[ -n "$pkg" ]]; do
-    [[ -z "$pkg" || "$pkg" == \#* ]] && continue
-    printf '  %s: review source at https://aur.archlinux.org/packages/%s\n' "$pkg" "$pkg"
-done < "$dot_dir/aur-packages.txt"
-
-printf '\nmise tools:\n'
-if command -v mise >/dev/null 2>&1; then
-    if [[ "$mode" == setup ]]; then
-        (cd -- "$dot_dir" && mise install) || report_error 'mise install failed.'
-    else
-        (cd -- "$dot_dir" && mise ls --current) || report_error 'Unable to inspect mise tools.'
-        printf 'Declared selectors:\n'
-        sed -n '/^\[tools\]/,/^\[/p' "$dot_dir/.config/mise/config.toml" | sed '1d'
-    fi
-else
-    report_error 'mise is unavailable; tool state cannot be checked.'
-fi
-
-printf '\nConfiguration links:\n'
-apps=(alacritty fuzzel htop mako mise nvim sway swayimg tmux yazi)
-for app in "${apps[@]}"; do
-    source_dir="$dot_dir/.config/$app"
-    target="$config_home/$app"
-    if [[ -L "$target" && "$(readlink -f -- "$target" 2>/dev/null || true)" == "$source_dir" ]]; then
-        printf '  linked: %s\n' "$target"
-    elif [[ "$mode" == setup ]]; then
-        :
-    else
-        printf '  needs link or review: %s\n' "$target"
-        issues=$((issues + 1))
-    fi
-done
-home_files=(.bashrc .bashrc.d .inputrc .bash_profile)
-for item in "${home_files[@]}"; do
-    source_path="$dot_dir/$item"
-    target="$home/$item"
-    if [[ -L "$target" && "$(readlink -f -- "$target" 2>/dev/null || true)" == "$(readlink -f -- "$source_path" 2>/dev/null || true)" ]]; then
-        printf '  linked: %s\n' "$target"
-    elif [[ "$mode" == check ]]; then
-        printf '  needs link or review: %s\n' "$target"
-        issues=$((issues + 1))
-    fi
-done
-if [[ "$mode" == setup ]]; then
-    "$dot_dir/install.sh" || report_error 'Config linking failed.'
-fi
-
-printf '\nClipboard picker:\n'
-target="$home/Scripts/bin/clipboard-history"
-if [[ -L "$target" && -x "$target" && "$(readlink -f -- "$target" 2>/dev/null || true)" == "$dot_dir/bin/clipboard-history" ]]; then
-    printf '  linked: %s\n' "$target"
-else
-    report_error "Clipboard picker needs an executable link: $target"
-fi
-for dependency in alacritty fzf ueberzugpp cliphist wl-copy wl-paste jq file flock; do
-    command -v "$dependency" >/dev/null 2>&1 || report_error "Clipboard picker dependency missing: $dependency"
-done
-bash -n "$dot_dir/bin/clipboard-history" || report_error 'Clipboard picker Bash syntax check failed.'
-if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck "$dot_dir/bin/clipboard-history" || report_error 'Clipboard picker ShellCheck failed.'
-fi
-
-printf '\nHome folders and bookmarks:\n'
-if [[ "$mode" == setup ]]; then
-    "$dot_dir/bin/organize-home" --setup || report_error 'Home organization setup failed.'
-else
-    folders=(Projects/repos/work Projects/repos/lab Projects/repos/hardware
-        Projects/local/work Projects/local/lab Projects/local/hardware
-        System/arch/packages System/arch/archive System/arch/local
-        Scripts/bin Scripts/share/emoji-picker Documents/work Documents/lab
-        Downloads/archives Downloads/documents Downloads/images Downloads/installers
-        Downloads/other Downloads/spreadsheets Downloads/web Pictures/Photos
-        Pictures/Screenshots Pictures/Wallpapers Music Archive/projects)
-    for folder in "${folders[@]}"; do
-        if [[ -d "$home/$folder" ]]; then printf '  present: %s\n' "$home/$folder"
-        else printf '  missing: %s\n' "$home/$folder"; issues=$((issues + 1)); fi
-    done
-    bookmark_file="$config_home/gtk-3.0/bookmarks"
-    for name in Documents Downloads Music Pictures Projects Scripts System; do
-        path="$home/$name"
-        uri_path=${path//%/%25}; uri_path=${uri_path// /%20}
-        uri_path=${uri_path//#/%23}; uri_path=${uri_path//\?/%3F}
-        uri="file://$uri_path"
-        if [[ -f "$bookmark_file" ]] && awk -v uri="$uri" '$1 == uri { found=1 } END { exit !found }' "$bookmark_file"; then
-            printf '  bookmark present: %s\n' "$name"
-        else printf '  bookmark missing: %s\n' "$name"; issues=$((issues + 1)); fi
-    done
-    "$dot_dir/bin/organize-home" --check || report_error 'Home organization check failed.'
-fi
-
-printf '\nFailed system units:\n'
-if command -v systemctl >/dev/null 2>&1; then
-    failed=$(systemctl --failed --no-legend --plain 2>&1)
-    status=$?
-    if (( status != 0 )); then report_error "systemctl --failed could not be read: $failed"
-    elif [[ -n "$failed" ]]; then printf '%s\n' "$failed"; issues=$((issues + 1))
-    else printf 'None reported.\n'; fi
-else
-    report_error 'systemctl is unavailable.'
-fi
-
-printf '\nCurrent-boot warnings and errors:\n'
-if command -v journalctl >/dev/null 2>&1; then
-    journal=$(journalctl -b -p warning..alert --no-pager -o short-iso -n 40 2>&1)
-    status=$?
-    if (( status != 0 )); then report_error "journal access failed: $journal"
-    elif [[ -n "$journal" ]]; then
-        # Journal stack traces span multiple lines; retain entry headers so the
-        # health report stays readable while preserving each warning summary.
-        printf '%s\n' "$journal" | awk '/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/ { print }'
-    else printf 'None reported.\n'; fi
-else
-    report_error 'journalctl is unavailable.'
-fi
-
-if (( issues )); then
-    printf '\nCompleted with %d item(s) requiring attention.\n' "$issues"
-    exit 1
-fi
-printf '\n%s completed without reported issues.\n' "$mode"

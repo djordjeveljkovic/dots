@@ -1,3 +1,0 @@
-# AUR packages for manual review and installation
-# anydesk-bin: https://aur.archlinux.org/packages/anydesk-bin
-anydesk-bin

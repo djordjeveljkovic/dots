@@ -1,0 +1,7 @@
+# laptop: power and battery. Not for desktops.
+acpi
+brightnessctl
+power-profiles-daemon
+powertop
+# audio DSP firmware: keep only if "journalctl -k | grep -i sof" shows it is used
+sof-firmware

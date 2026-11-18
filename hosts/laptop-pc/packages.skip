@@ -1,0 +1,2 @@
+# Packages from the profile lists that this laptop does not get. One per line.
+libreoffice-still   # libreoffice-fresh is installed here (other user needs it); they conflict

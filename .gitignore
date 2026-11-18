@@ -1,4 +1,5 @@
-/.config/sway/email.txt
-/.config/sway/config.before-*
-/.config/nvim/.pi/
-/.config/tmux/plugins/
+/home/.config/sway/email.txt
+/home/.config/sway/config.before-*
+/home/.config/nvim/.pi/
+/home/.config/tmux/plugins/
+/home/.config/theme

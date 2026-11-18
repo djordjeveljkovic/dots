@@ -1,0 +1,7 @@
+# AUR packages, installed by the desktop profile only after confirmation. Review each one first.
+# GTK Rose Pine themes used by bin/theme (rose-pine-main, rose-pine-dawn-gtk)
+rose-pine-gtk-theme
+# main browser (Chromium-based); follows the theme when Settings > Appearance > Mode = Device
+helium-browser-bin
+# anydesk-bin: https://aur.archlinux.org/packages/anydesk-bin (open question in the plan)
+anydesk-bin

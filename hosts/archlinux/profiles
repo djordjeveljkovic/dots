@@ -1,0 +1,5 @@
+# Profiles for this machine (hostname: archlinux), applied by: ./setup.sh setup
+base
+desktop
+learn
+dev

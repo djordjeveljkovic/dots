@@ -1,0 +1,24 @@
+# learn: tools to practice with. Searching and help:
+plocate
+# tldr pages (Rust client; run "tldr --update" once)
+tealdeer
+navi
+# Network and security:
+arp-scan
+bandwhich
+bind
+ethtool
+inetutils
+iperf3
+lynis
+mtr
+nethogs
+nmap
+openbsd-netcat
+smartmontools
+socat
+tcpdump
+testssl.sh
+traceroute
+whois
+wireshark-cli

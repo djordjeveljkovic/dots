@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Floating TUI panels: network (impala), bluetooth (bluetui), audio (wiremix).
+#   panel network|bluetooth|audio
+# Pressing the key again closes the panel. A machine without Wi-Fi or Bluetooth
+# (a wired PC) gets a short notification instead of an app with nothing to show.
+set -u
+
+name=${1:-}
+note() { notify-send -a panel -u low "$1" "$2"; }
+
+case "$name" in
+    network)
+        cmd=impala
+        if ! compgen -G '/sys/class/net/*/wireless' >/dev/null; then
+            wired=$(ip -br -4 addr show up 2>/dev/null | awk '$1 != "lo" {print $1, $3}' | head -3)
+            note Network "No Wi-Fi adapter on this machine.${wired:+$'\n'Wired: $wired}"
+            exit 0
+        fi
+        systemctl is-active --quiet iwd || { note Network 'iwd is not running (sudo systemctl enable --now iwd).'; exit 0; }
+        ;;
+    bluetooth)
+        cmd=bluetui
+        compgen -G '/sys/class/bluetooth/hci*' >/dev/null || { note Bluetooth 'No Bluetooth adapter on this machine.'; exit 0; }
+        systemctl is-active --quiet bluetooth || { note Bluetooth 'bluetooth.service is not running (sudo systemctl enable --now bluetooth).'; exit 0; }
+        ;;
+    audio) cmd=wiremix ;;
+    *) echo 'usage: panel network|bluetooth|audio' >&2; exit 2 ;;
+esac
+
+command -v "$cmd" >/dev/null || { note "${name^}" "$cmd is not installed (sudo pacman -S $cmd)."; exit 1; }
+
+# Toggle: close the panel if it is already open.
+if swaymsg -t get_tree | jq -e --arg id "panel-$name" '.. | objects | select(.app_id? == $id)' >/dev/null; then
+    swaymsg -q "[app_id=\"^panel-$name\$\"] kill"
+    exit 0
+fi
+exec uwsm app -- alacritty --class "panel-$name" --title "${name^}" -e "$cmd"

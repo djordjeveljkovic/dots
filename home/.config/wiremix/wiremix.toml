@@ -1,0 +1,4 @@
+# wiremix (sound panel, $mod+Ctrl+a). Settings not listed here keep wiremix's defaults.
+# 30 fps instead of 60: wiremix redraws without synchronized updates, and at 60 fps
+# Alacritty sometimes shows half-drawn frames (flickering dark boxes on the peak meters).
+fps = 30.0

@@ -1,40 +1,87 @@
 # Home configuration
 
-This repository stores selected application configuration under `.config/`.
-It keeps the active mise tool pins and the settings maintained for Alacritty,
-Fuzzel, htop, Mako, Neovim, Sway, Swayimg, tmux, and Yazi.
+This repository stores selected application configuration under `home/`, which
+mirrors `$HOME`: `home/.config/sway/config` is linked to `~/.config/sway`. It
+keeps the active mise tool pins, the settings maintained for Alacritty,
+fontconfig, Fuzzel, htop, Mako, Neovim, Sway, Swayimg, tmux, and Yazi, and the
+Bash files.
 
-Run `./install.sh` to link those application directories and the managed Bash
-files (`.bashrc`, `.bashrc.d/`, `.inputrc`, and `.bash_profile`) into your home.
-`${XDG_CONFIG_HOME:-$HOME/.config}`. Existing directories are moved to a
-recoverable backup under `${XDG_STATE_HOME:-$HOME/.local/state}/` before a
-link is created.
+## Layout
 
-`./setup.sh` or `./setup.sh check` performs a read-only check by default. It
-reports missing official packages from `packages.txt`, mise tool state,
-configuration links, home folders and GTK bookmarks, failed system units, and
-current-boot warnings. Run `./setup.sh setup` to install missing official
-packages, install the tools declared in `.config/mise/config.toml`, link
-configuration, and create the managed home folders and bookmarks. This expects
-Arch Linux with `pacman` and administrator access. Git, OpenSSH, Sway, kernel,
-firmware, microcode, and boot packages remain machine-specific.
+```
+setup.sh            the only entry point (check | link | setup | clean)
+packages/           what each profile installs: one package per line, # comments
+  base.txt            every machine: shell and CLI tools
+  desktop.txt         sway desktop (old name: sway)
+  learn.txt           search/help (plocate, tldr, navi) + network and security tools
+  dev.txt             programming tools (runtimes come from mise)
+  laptop.txt          power and battery
+  virt.txt            QEMU/KVM + virt-manager (optional)
+  server.txt          OpenSSH + Podman (old name: workstation)
+  aur.txt             AUR packages, installed only after confirmation
+hosts/<hostname>/   which profiles a machine gets (profiles: one per line)
+home/               mirror of $HOME, linked into place (never copied)
+bin/                scripts (on PATH through home/.bashrc.d/05-path.sh)
+system/             files for /etc and boot, copied by bin/boot-setup (see system/README.md)
+themes/<name>/      colors per app (rose-pine, rose-pine-dawn); ~/.config/theme is the active one
+lib/                setup internals: manifest.sh (what is managed), common.sh,
+                    link-home.sh, profile-<name>.sh
+assets/  tests/
+```
 
-`aur-packages.txt` lists AUR packages for manual review. In particular, review
-the [anydesk-bin AUR page](https://aur.archlinux.org/packages/anydesk-bin) and
-install it yourself with your preferred AUR helper; setup never builds AUR
-packages. RustDesk is excluded from the shared inventory.
+`lib/manifest.sh` is the single list of linked apps, home files, and scripts.
+Add a new app config by creating `home/.config/<app>/` and adding `<app>` to
+`dot_apps` there.
+
+## Setup
+
+```sh
+./setup.sh check                  # read-only report
+./setup.sh link                   # link home/ into $HOME
+./setup.sh setup                  # profiles from hosts/$(hostnamectl hostname)/profiles
+./setup.sh setup base desktop     # or name profiles explicitly
+./setup.sh setup server
+./setup.sh clean desktop
+./setup.sh clean server
+```
+
+`link` asks before replacing existing targets and backs approved replacements up
+under `${XDG_STATE_HOME:-$HOME/.local/state}/dot-backups.*`.
+
+The desktop profile installs the desktop package list, mise tools, dotfiles,
+and managed Sway assets. The server profile installs OpenSSH and Podman;
+it offers optional firewalld and Caddy setup. Container services should use
+rootless Podman with Quadlet. Caddy needs a domain and backend configuration
+before it serves a public site. OpenSSH, firewalld rules, Caddy, and user
+lingering require explicit confirmation.
+
+If a home already has configuration, setup stops and prints a command ending
+in `--not-bare`; inspect first with `./setup.sh check`. `check` is read-only.
+`clean <profile>` only proposes removal of packages recorded as added by that
+profile, asks before each package, config link, firewall rule, and service
+change, and does not remove home folders or user files. Packages outside the
+profile records are left installed.
+
+The installers expect Arch Linux with `pacman`, network access, and
+administrator access. They do not partition disks or install the OS, kernel,
+firmware, microcode, or bootloader.
+
+`packages/aur.txt` lists AUR packages. Review each one first, for example the
+[anydesk-bin AUR page](https://aur.archlinux.org/packages/anydesk-bin); the
+desktop profile installs them with paru only after you confirm. RustDesk is
+excluded from the shared inventory.
 
 Run `./bin/organize-home` to create the home folder layout, add GTK file
 chooser bookmarks, and report visible entries outside the managed folder
 boundaries. Use `./bin/organize-home --check` for a read-only report.
 
-Interactive Bash settings and helpers are in `.bashrc.d/`. Machine-specific
+Interactive Bash settings and helpers are in `home/.bashrc.d/`. Machine-specific
 trusted environment fragments can be placed in `~/.config/bash/env.d/*.sh`;
 keep secrets out of this repository. Use `eza --tree` for a directory tree,
 `bat <file>` for highlighted file output, and `ff` to pick a file with a `bat`
 preview. `ls` remains an eza alias; `cat` remains the standard command.
 
-`.inputrc` maps Up/Down to prefix-based history search: type the beginning of a
+`home/.inputrc` maps Up/Down to prefix-based history search: type the beginning of a
 command and press Up to find the latest matching history entry.
 
 The imported shell helpers include `compress`, `decompress`, image and video
@@ -44,7 +91,7 @@ Both display and validate the target, reject mounted/system disks, and require
 typing its full `/dev/...` path before writing. They never overwrite converted
 outputs. Review commands and target devices carefully before use.
 
-`.bash_profile` starts Sway after login only on tty1 and only when no graphical
+`home/.bash_profile` starts Sway after login only on tty1 and only when no graphical
 session is active. It starts Sway through `uwsm` when installed, so Sway runs
 in `session.slice` and apps launched from Sway (`uwsm app --`) each get their
 own scope in `app.slice`; use `systemd-cgls --user-unit` or `systemd-cgtop` to
@@ -66,10 +113,10 @@ managed drop-ins and disables the service. Do not also run earlyoom.
 
 ## tmux
 
-`.config/tmux/tmux.conf` keeps default keys plus a Rosé Pine status bar,
+`home/.config/tmux/tmux.conf` keeps default keys plus a Rosé Pine status bar,
 splits in the current directory, and Claude/Codex status bubbles; see
-`.config/tmux/CHEATSHEET.md`. `./install.sh` clones tmux-resurrect and
-tmux-continuum at pinned commits into the ignored `.config/tmux/plugins/`.
+`home/.config/tmux/CHEATSHEET.md`. `./setup.sh link` clones tmux-resurrect and
+tmux-continuum at pinned commits into the ignored `home/.config/tmux/plugins/`.
 
 ## Clipboard history
 
@@ -87,7 +134,7 @@ started only for the first highlighted image. Only highlighted entries are
 decoded, with private caches removed on exit; opening never converts the whole
 history. The renderer follows its terminal when switching workspaces.
 
-`./install.sh` links `bin/clipboard-history` to
+`./setup.sh link` links `bin/clipboard-history` to
 `~/Scripts/bin/clipboard-history`, backing up any old script alongside other
 configuration backups. Reload Sway after installation (`Mod+Shift+C`).
 `clipboard-history show`, `watch-text`, and `watch-image` remain available.
@@ -172,3 +219,13 @@ replacement PHPMyAdmin container.
 
 Host terminal clients can connect with `psql -h 127.0.0.1 -p <port> -U app app`
 or `mariadb -h 127.0.0.1 -P <port> -u app -p app`.
+
+## Desktop helpers
+
+| Command | What it does |
+|---|---|
+| `theme toggle` / `theme set NAME` / `theme list` | switch sway, bar, alacritty, mako, fuzzel, tmux, swaylock and GTK between Rose Pine and Rose Pine Dawn |
+| `idle-mode normal \| awake \| screen-only \| suspend-after N \| lid off\|on \| status` | idle and sleep behaviour; also in the power menu (`$mod+Escape` → Sleep mode) |
+| `boot-setup` / `sudo boot-setup --apply` | tty1 password-only login, Rose Pine console, quiet boot, splash (see `system/README.md`) |
+
+`$mod+Shift+b` shows or hides the bar. The bar shows the idle mode when it is not `normal`.
