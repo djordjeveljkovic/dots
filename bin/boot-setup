@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Login and boot look: tty1 asks only for a password, Rose Pine text console,
+# quiet boot, optional splash image. Files come from system/ in this repo.
+#
+#   boot-setup                 show what would change (read-only, no sudo needed)
+#   sudo boot-setup --apply    make the changes, back up every replaced file, rebuild the UKI
+#   boot-setup --user NAME     user for the tty1 password prompt (default: you)
+#   sudo boot-setup --apply --efi-entry   also add a firmware boot entry for the UKI
+#                              (for machines that boot through GRUB; GRUB stays as fallback)
+set -euo pipefail
+
+dot_dir=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)
+sys="$dot_dir/system"
+apply=0
+efi_entry=0
+user=${SUDO_USER:-${USER:-}}
+stamp=$(date +%Y%m%d-%H%M%S)
+
+usage() { sed -n '2,10s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+while (( $# )); do
+    case "$1" in
+        --apply) apply=1 ;;
+        --efi-entry) efi_entry=1 ;;
+        --user) user=${2:?--user needs a name}; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    shift
+done
+[[ -n "$user" && "$user" != root ]] || { echo 'Pick a normal user: boot-setup --user NAME' >&2; exit 2; }
+getent passwd "$user" >/dev/null || { echo "No such user: $user" >&2; exit 2; }
+if (( apply && EUID != 0 )); then echo "Changing system files needs root: sudo $0 --apply" >&2; exit 1; fi
+
+tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
+changed_boot=0 changed_units=0 pending=0
+
+# stage TARGET NEWFILE LABEL [MODE]: show the diff; with --apply back up TARGET and install NEWFILE.
+# Returns 0 when something changes (or would change).
+stage() {
+    local target=$1 new=$2 label=$3 mode=${4:-644} old=$1
+    if [[ -f "$target" ]] && cmp -s -- "$target" "$new" && [[ "$(stat -c %a -- "$target")" == "$mode" ]]; then printf 'ok       %s (already set)\n' "$label"; return 1; fi
+    [[ -f "$target" ]] || old=/dev/null
+    printf '\n== %s: %s\n' "$label" "$target"
+    diff -u --label "$target (now)" --label "$target (new)" -- "$old" "$new" || true
+    pending=1
+    if (( apply )); then
+        [[ -f "$target" ]] && cp -a -- "$target" "$target.dot-backup-$stamp" && printf 'backup   %s.dot-backup-%s\n' "$target" "$stamp"
+        install -D -m "$mode" -- "$new" "$target"
+        printf 'written  %s\n' "$target"
+    fi
+    return 0
+}
+
+# 1. tty1: password only, fixed user (replaces the old autologin drop-in).
+dropin=/etc/systemd/system/getty@tty1.service.d/override.conf
+# A plain autologin drop-in (only [Service], ExecStart= and comments, with --autologin) is
+# replaced too, with a backup; anything else without a .dot marker is left alone.
+plain_autologin() {
+    grep -q -- '--autologin' "$1" && ! grep -Ev '^[[:space:]]*(#.*)?$|^\[Service\]$|^ExecStart=' "$1" | grep -q .
+}
+if [[ -f "$dropin" ]] && ! grep -Eq '^# Managed by \.dot bin/(tty-autologin|boot-setup)$' "$dropin" && ! plain_autologin "$dropin"; then
+    echo "Refusing to replace unmanaged $dropin (no .dot marker). Check it by hand." >&2; exit 1
+fi
+sed "s/@USER@/$user/g" "$sys/tty-login.in" > "$tmp/tty-login"
+stage /usr/local/lib/dot/tty-login "$tmp/tty-login" "centered tty1 login screen" 755 && changed_units=1 || true
+sed "s/@USER@/$user/g" "$sys/getty@tty1.service.d/login.conf.in" > "$tmp/login.conf"
+stage "$dropin" "$tmp/login.conf" "tty1 login (password only for $user)" && changed_units=1 || true
+
+# 2. Login header for the other ttys (tty1 draws its own centered one).
+sed "s/@USER@/$user/g" "$sys/issue.in" > "$tmp/issue"
+stage /etc/issue "$tmp/issue" "login header (/etc/issue)" || true
+
+# 3. Kernel parameters: drop any old value of each managed key, then append ours.
+# Without /etc/kernel/cmdline (a GRUB machine), start from the running kernel's parameters.
+# "splash" is dropped: it starts Plymouth, which would cover the stub's splash image.
+cmdline=/etc/kernel/cmdline
+mapfile -t adds < <(sed '/^[[:space:]]*\(#.*\)\?$/d' "$sys/kernel/cmdline.add")
+if [[ -f "$cmdline" ]]; then read -r -a current < "$cmdline"; else read -r -a current < /proc/cmdline; fi
+keep=()
+for param in "${current[@]}"; do
+    drop=0
+    case "${param%%=*}" in BOOT_IMAGE|initrd|splash) drop=1 ;; esac
+    for add in "${adds[@]}"; do [[ "${param%%=*}" == "${add%%=*}" ]] && drop=1; done
+    (( drop )) || keep+=("$param")
+done
+printf '%s\n' "${keep[*]} ${adds[*]}" > "$tmp/cmdline"
+stage "$cmdline" "$tmp/cmdline" "kernel parameters" && changed_boot=1 || true
+
+# 4. Console font (needs the terminus-font package).
+font=$(tr -d '[:space:]' < "$sys/vconsole.font")
+if compgen -G "/usr/share/kbd/consolefonts/$font.psf*" >/dev/null; then
+    if [[ -f /etc/vconsole.conf ]] && grep -q '^FONT=' /etc/vconsole.conf; then
+        sed "s/^FONT=.*/FONT=$font/" /etc/vconsole.conf > "$tmp/vconsole.conf"
+    else
+        { cat /etc/vconsole.conf 2>/dev/null || true; echo "FONT=$font"; } > "$tmp/vconsole.conf"
+    fi
+    stage /etc/vconsole.conf "$tmp/vconsole.conf" "console font" && changed_boot=1 || true
+else
+    printf 'skip     console font %s: install it first with: sudo pacman -S terminus-font\n' "$font"
+fi
+
+# 5. Splash image shown by systemd-stub before the kernel (no extra program at boot).
+preset=/etc/mkinitcpio.d/linux.preset
+if [[ -f "$sys/boot/splash.bmp" ]]; then
+    file -b "$sys/boot/splash.bmp" | grep -q '^PC bitmap' || { echo "system/boot/splash.bmp is not a BMP file" >&2; exit 1; }
+    cp -- "$sys/boot/splash.bmp" "$tmp/splash.bmp"
+    stage /etc/kernel/splash.bmp "$tmp/splash.bmp" "splash image" && changed_boot=1 || true
+    uki=/boot/EFI/Linux/arch-linux.efi
+    if ! grep -q '^default_uki=' "$preset"; then
+        [[ "$(findmnt -no FSTYPE /boot 2>/dev/null)" == vfat ]] || { echo "/boot is not the EFI system partition; set default_uki in $preset by hand." >&2; exit 1; }
+    fi
+    awk -v uki="$uki" '
+        /^default_uki=/ { has_uki = 1 }
+        /^default_options=/ {
+            has_opts = 1
+            if ($0 ~ /--splash /) sub(/--splash [^" ]+/, "--splash /etc/kernel/splash.bmp")
+            else sub(/="/, "=\"--splash /etc/kernel/splash.bmp ")
+            sub(/ "$/, "\"")
+        }
+        { print }
+        END {
+            if (!has_uki) print "default_uki=\"" uki "\""
+            if (!has_opts) print "default_options=\"--splash /etc/kernel/splash.bmp\""
+        }' "$preset" > "$tmp/linux.preset"
+    stage "$preset" "$tmp/linux.preset" "mkinitcpio preset (splash path)" && changed_boot=1 || true
+else
+    printf 'skip     splash: keeping the current image. Put a BMP at system/boot/splash.bmp to change it.\n'
+fi
+
+# 6. Firmware boot entry for the UKI (only with --efi-entry). systemd-stub draws the splash;
+# GRUB is untouched and stays reachable from the firmware boot menu.
+efi_entry_needed=0
+if [[ -d /sys/firmware/efi ]] && command -v efibootmgr >/dev/null; then
+    if efibootmgr 2>/dev/null | grep -qi '\\EFI\\Linux\\arch-linux.efi'; then
+        printf 'ok       firmware boot entry for the UKI (already set)\n'
+    elif efibootmgr 2>/dev/null | grep -qi 'Linux Boot Manager'; then
+        printf 'ok       firmware boot entry (systemd-boot finds the UKI)\n'
+    else
+        efi_entry_needed=1
+        if (( efi_entry )); then pending=1; printf '\n== firmware boot entry: "Arch Linux" -> \\EFI\\Linux\\arch-linux.efi (first in boot order)\n'
+        else printf 'skip     firmware boot entry for the UKI: add one with --apply --efi-entry\n'; fi
+    fi
+fi
+
+echo
+if (( ! pending )); then echo 'Nothing to change.'; exit 0; fi
+if (( ! apply )); then echo "Dry run only. To make these changes: sudo $0 --apply"; exit 0; fi
+(( changed_units )) && systemctl daemon-reload
+if (( changed_boot )); then
+    mkdir -p /boot/EFI/Linux
+    echo 'Rebuilding the UKI: mkinitcpio -P'; mkinitcpio -P
+fi
+if (( efi_entry && efi_entry_needed )); then
+    [[ -f /boot/EFI/Linux/arch-linux.efi ]] || { echo 'No UKI at /boot/EFI/Linux/arch-linux.efi; not adding a boot entry.' >&2; exit 1; }
+    esp=$(findmnt -no SOURCE /boot); disk=/dev/$(lsblk -no PKNAME "$esp"); part=$(cat "/sys/class/block/${esp#/dev/}/partition")
+    efibootmgr --create --disk "$disk" --part "$part" --label 'Arch Linux' --loader '\EFI\Linux\arch-linux.efi' >/dev/null
+    echo "Added firmware boot entry 'Arch Linux' (first in boot order). Remove it: sudo efibootmgr -b NUM -B"
+fi
+cat <<EOF
+
+Done. Reboot to see it. tty1 is not restarted now, because that would end the running session.
+Backups end in .dot-backup-$stamp. To undo one file:  sudo cp -a FILE.dot-backup-$stamp FILE
+(after cmdline, vconsole or splash changes, run: sudo mkinitcpio -P)
+EOF

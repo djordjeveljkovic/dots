@@ -1,0 +1,6 @@
+# Managed by .dot bin/boot-setup
+# tty1: no username prompt, only a centered "Password:" for @USER@ (header drawn by
+# /usr/local/lib/dot/tty-login, which then execs login: no extra process).
+[Service]
+ExecStart=
+ExecStart=-/usr/bin/agetty --skip-login --noissue --login-program /usr/local/lib/dot/tty-login --login-options '-p -- @USER@' --noclear %I $TERM

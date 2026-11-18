@@ -1,0 +1,4 @@
+
+  \e{magenta}\n\e{reset}  \e{darkgray}\S{PRETTY_NAME} · \l\e{reset}
+  \e{cyan}@USER@\e{reset}
+

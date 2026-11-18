@@ -1,0 +1,25 @@
+#!/bin/bash
+# Managed by .dot bin/boot-setup
+# tty1 login screen: clear, print the header centered, put the cursor where the
+# "Password:" prompt will appear, then replace itself with login (no extra process).
+# agetty runs this as root via --login-program and passes --login-options as "$@".
+export LC_ALL=C.UTF-8
+read -r rows cols < <(stty size 2>/dev/null) || true
+rows=${rows:-25} cols=${cols:-80}
+host=$(</proc/sys/kernel/hostname)
+os=$( . /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-Linux}" )
+tty=$(tty 2>/dev/null); tty=${tty#/dev/}
+user=@USER@
+
+# pad TEXT: spaces that center TEXT on the screen
+pad() { local n=$(( (cols - ${#1}) / 2 )); (( n > 0 )) || n=0; printf '%*s' "$n" ''; }
+line() { pad "$2"; printf '\e[%sm%s\e[0m\n' "$1" "$2"; }
+
+printf '\e[H\e[2J'
+top=$(( (rows - 5) / 2 )); (( top > 0 )) && printf '%*s' "$top" '' | tr ' ' '\n'
+line '1;35' "$host"
+line '90' "$os · $tty"
+line '36' "$user"
+printf '\n'
+pad 'Password: '
+exec /usr/bin/login "$@"
