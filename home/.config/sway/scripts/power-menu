@@ -1,49 +1,81 @@
 #!/usr/bin/env bash
-# Power menu ($mod+Escape): lock, sleep mode submenu, suspend, logout, reboot, shutdown.
+# Power menu ($mod+Escape): session actions, plus a "Sleep mode" submenu for idle-mode.
+# Icons are Nerd Font glyphs, so the font below must be a Nerd Font.
 idle_mode=~/.dot/bin/idle-mode
+font='GoogleSansCode Nerd Font:size=13'
 
-menu() {  # menu PROMPT LINES... -> prints the chosen line
-    local prompt=$1; shift
-    printf '%s\n' "$@" | fuzzel --dmenu --prompt="$prompt ❯ " --lines=$# --width=34
+i_lock=$'' i_suspend=$'' i_logout=$'' i_reboot=$'' i_shutdown=$''
+i_sleep=$'' i_normal=$'' i_screen=$'' i_awake=$'' i_timer=$''
+i_lid=$'' i_back=$'' i_on=$''
+
+# menu PROMPT WIDTH SELECTED LINES... -> prints the index of the chosen line
+menu() {
+    local prompt=$1 width=$2 selected=$3; shift 3
+    printf '%s\n' "$@" | fuzzel --dmenu --index --font="$font" --prompt="$prompt  " \
+        --lines=$# --width="$width" --select-index="$selected" \
+        --horizontal-pad=18 --vertical-pad=14 --inner-pad=10 --line-height=28
 }
 
-lock="  Lock"
-sleep_mode="  Sleep mode ▸"
-suspend="  Suspend"
-logout="  Logout"
-reboot="  Reboot"
-shutdown="  Shutdown"
+row() { printf '%s   %s' "$1" "$2"; }  # row ICON LABEL
 
-choice=$(menu Power "$lock" "$sleep_mode" "$suspend" "$logout" "$reboot" "$shutdown") || exit 0
+sleep_menu() {
+    local current lid selected=0 i pick
+    current=$("$idle_mode" status)
+    # mode_row STATUS_PREFIX ICON LABEL HINT: the active mode gets a check mark.
+    local -a rows=() prefixes=(normal screen-only awake 'suspend-after 15m' 'suspend-after 30m' 'suspend-after 60m')
+    mode_row() {
+        local mark=' '
+        [[ "$current" == "$1"* ]] && { mark=$i_on; selected=${#rows[@]}; }
+        rows+=("$(printf '%s   %-20s %-24s %s' "$2" "$3" "$4" "$mark")")
+    }
+    mode_row "${prefixes[0]}" "$i_normal" 'Normal'               'lock 5m · screen off 10m'
+    mode_row "${prefixes[1]}" "$i_screen" 'Screen off only'      'never suspend'
+    mode_row "${prefixes[2]}" "$i_awake"  'Never sleep'          'nothing turns off'
+    mode_row "${prefixes[3]}" "$i_timer"  'Suspend after 15 min' ''
+    mode_row "${prefixes[4]}" "$i_timer"  'Suspend after 30 min' ''
+    mode_row "${prefixes[5]}" "$i_timer"  'Suspend after 60 min' ''
 
-case "$choice" in
-    "$lock") swaylock -f ;;
-    "$suspend") systemctl suspend ;;
-    "$logout") uwsm stop ;;
-    "$reboot") systemctl reboot ;;
-    "$shutdown") systemctl poweroff ;;
-    "$sleep_mode")
-        current=$("$idle_mode" status)
-        mark() { [[ "$current" == "$1"* ]] && printf '● %s' "$2" || printf '  %s' "$2"; }
-        n=$(mark normal 'Normal (lock 5m, screen off 10m)')
-        a=$(mark awake 'Never sleep')
-        s=$(mark screen-only 'Screen off, never suspend')
-        s15=$(mark 'suspend-after 15m' 'Suspend after 15 min')
-        s30=$(mark 'suspend-after 30m' 'Suspend after 30 min')
-        s60=$(mark 'suspend-after 60m' 'Suspend after 60 min')
-        items=("$n" "$a" "$s" "$s15" "$s30" "$s60")
-        lid_off='  Lid: do nothing' lid_on='  Lid: normal'
-        if compgen -G '/proc/acpi/button/lid/*' >/dev/null; then items+=("$lid_off" "$lid_on"); fi
-        pick=$(menu "Sleep ($current)" "${items[@]}") || exit 0
-        case "$pick" in
-            "$n") "$idle_mode" normal ;;
-            "$a") "$idle_mode" awake ;;
-            "$s") "$idle_mode" screen-only ;;
-            "$s15") "$idle_mode" suspend-after 15 ;;
-            "$s30") "$idle_mode" suspend-after 30 ;;
-            "$s60") "$idle_mode" suspend-after 60 ;;
-            "$lid_off") "$idle_mode" lid off ;;
-            "$lid_on") "$idle_mode" lid on ;;
-        esac
-        ;;
-esac
+    lid=none
+    if compgen -G '/proc/acpi/button/lid/*' >/dev/null; then
+        if [[ "$current" == *lid-off* ]]; then
+            lid=on;  rows+=("$(printf '%s   %-20s %s' "$i_lid" 'Lid close' 'ignored · select to restore')")
+        else
+            lid=off; rows+=("$(printf '%s   %-20s %s' "$i_lid" 'Lid close' 'suspends · select to ignore')")
+        fi
+    fi
+    rows+=("$(row "$i_back" 'Back')")
+
+    pick=$(menu 'Sleep mode' 54 "$selected" "${rows[@]}") || exit 0
+    case "$pick" in
+        0) "$idle_mode" normal ;;
+        1) "$idle_mode" screen-only ;;
+        2) "$idle_mode" awake ;;
+        3) "$idle_mode" suspend-after 15 ;;
+        4) "$idle_mode" suspend-after 30 ;;
+        5) "$idle_mode" suspend-after 60 ;;
+        6) [[ "$lid" == none ]] && return 0; "$idle_mode" lid "$lid" ;;
+        *) return 0 ;;  # Back
+    esac
+    exit 0
+}
+
+while :; do
+    mode=$("$idle_mode" status)
+    choice=$(menu 'Power' 30 0 \
+        "$(row "$i_lock" 'Lock')" \
+        "$(row "$i_suspend" 'Suspend')" \
+        "$(row "$i_logout" 'Log out')" \
+        "$(row "$i_reboot" 'Reboot')" \
+        "$(row "$i_shutdown" 'Shut down')" \
+        "$(row "$i_sleep" "Sleep mode · $mode")") || exit 0
+
+    case "$choice" in
+        0) swaylock -f; exit ;;
+        1) systemctl suspend; exit ;;
+        2) uwsm stop; exit ;;
+        3) systemctl reboot; exit ;;
+        4) systemctl poweroff; exit ;;
+        5) sleep_menu ;;  # returns here on Back
+        *) exit 0 ;;
+    esac
+done
