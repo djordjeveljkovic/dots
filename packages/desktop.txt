@@ -11,6 +11,8 @@ ffmpegthumbnailer
 fuzzel
 grim
 gst-plugin-pipewire
+# hyprpicker: color picker with a zoom lens (sway/scripts/screenshot color)
+hyprpicker
 imagemagick
 impala
 libnotify

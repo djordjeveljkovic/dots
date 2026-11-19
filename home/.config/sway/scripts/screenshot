@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# Screenshots and color picker for sway.
+#
+#   screenshot region | full | window   save to ~/Pictures/Screenshots, copy the image, notify
+#   screenshot color                    pick a pixel (zoom lens via hyprpicker), copy its hex
+#   screenshot edit ID                  notification left click: open in swappy
+#   screenshot copy-path ID             notification right click: copy the file path
+#
+# The notification layout lives in ~/.config/mako/config ([app-name="Screenshot"]).
+# PREVIEW_W/PREVIEW_H below must match max-icon-size and width there.
 
 set -uo pipefail
 
@@ -6,46 +15,84 @@ MODE="${1:-full}"
 RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
 ID_FILE="$RUNTIME/screenshot-notification.id"
 LOCK_FILE="$RUNTIME/screenshot-notification.lock"
+PREVIEW_W=480
+PREVIEW_H=270
 
-if [[ "$MODE" == edit ]]; then
-    ID="${2:-}"
-    [[ "$ID" =~ ^[0-9]+$ ]] || exit 1
+# Theme colors (overlay = preview tile background); fall back to Rose Pine.
+overlay='#26233a'
+# shellcheck source=/dev/null
+[[ -f ~/.config/theme/palette.sh ]] && source ~/.config/theme/palette.sh
 
-    flock -x 9 || exit 1
-    PATH_FILE="$RUNTIME/screenshot-notification-$ID.path"
-    [[ -f "$PATH_FILE" ]] || exit 1
-    IFS= read -r FILE < "$PATH_FILE" || exit 1
-    flock -u 9
+# Prints the file behind notification ID, or fails.
+notification_file() {
+    local id=$1 file
+    [[ "$id" =~ ^[0-9]+$ ]] || return 1
+    (
+        flock -s 9 || exit 1
+        IFS= read -r file < "$RUNTIME/screenshot-notification-$id.path" || exit 1
+        [[ -f "$file" ]] || exit 1
+        printf '%s\n' "$file"
+    ) 9>"$LOCK_FILE" 2>/dev/null
+}
 
-    [[ -f "$FILE" ]] || exit 1
-    makoctl dismiss -n "$ID" >/dev/null 2>&1 || true
-    exec swappy -f "$FILE" -o "$FILE"
-fi 9>"$LOCK_FILE"
+case "$MODE" in
+    edit)
+        FILE="$(notification_file "${2:-}")" || exit 1
+        makoctl dismiss -n "$2" >/dev/null 2>&1 || true
+        exec swappy -f "$FILE" -o "$FILE"
+        ;;
+
+    copy-path)
+        FILE="$(notification_file "${2:-}")" || exit 1
+        printf '%s' "$FILE" | wl-copy
+        makoctl dismiss -n "$2" >/dev/null 2>&1 || true
+        notify-send -a "Screenshot path" -t 2000 "Path copied" "${FILE/#$HOME/\~}"
+        exit 0
+        ;;
+
+    color)
+        if command -v hyprpicker >/dev/null; then
+            # Frozen screen + zoom lens with the pixel under the cursor outlined.
+            COLOR="$(hyprpicker -f hex 2>/dev/null)" || exit 0
+            COLOR="${COLOR,,}"
+        else
+            POINT="$(slurp -p -f '%x,%y')" || exit 0
+            [[ -z "$POINT" ]] && exit 0
+            COLOR="$(grim -g "$POINT 1x1" -t ppm - | magick ppm:- -format '#%[hex:p{0,0}]' info:)"
+            COLOR="${COLOR,,}"
+        fi
+        [[ "$COLOR" =~ ^#[0-9a-f]{6}$ ]] || exit 0
+
+        printf '%s' "$COLOR" | wl-copy
+
+        SWATCH="$RUNTIME/color-picker-swatch.png"
+        magick -size 64x64 "xc:$COLOR" "$SWATCH" 2>/dev/null
+        RGB="$((16#${COLOR:1:2})), $((16#${COLOR:3:2})), $((16#${COLOR:5:2}))"
+        notify-send -a "Color Picker" -i "$SWATCH" -t 3000 "$COLOR" "rgb($RGB)\nCopied to clipboard"
+        exit 0
+        ;;
+esac
 
 # Load XDG directories if available
 if [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" ]]; then
+    # shellcheck source=/dev/null
     source "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
 fi
 
 SCREENSHOT_DIR="${XDG_SCREENSHOTS_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots}"
-
 mkdir -p "$SCREENSHOT_DIR"
 
 TIMESTAMP="$(date '+%Y-%m-%d_%H-%M-%S_%N')"
 FILE="$SCREENSHOT_DIR/Screenshot_$TIMESTAMP.png"
 
-
 case "$MODE" in
-
     full)
         grim "$FILE" || exit 1
         ;;
 
     region)
         GEOMETRY="$(slurp -d)" || exit 0
-
         [[ -z "$GEOMETRY" ]] && exit 0
-
         grim -g "$GEOMETRY" "$FILE" || exit 1
         ;;
 
@@ -60,48 +107,18 @@ case "$MODE" in
             ' |
             head -n1
         )"
-
         [[ -z "$GEOMETRY" ]] && exit 1
-
         grim -g "$GEOMETRY" "$FILE" || exit 1
         ;;
 
-    color)
-        POINT="$(slurp -p -f '%x,%y')" || exit 0
-
-        [[ -z "$POINT" ]] && exit 0
-
-        COLOR="$(
-            grim \
-                -g "$POINT 1x1" \
-                -t ppm - |
-            magick ppm:- \
-                -format '#%[hex:p{0,0}]' \
-                info:
-        )"
-
-        # Copy HEX value to clipboard
-        printf '%s' "$COLOR" | wl-copy
-
-        notify-send \
-            -a "Color Picker" \
-            -t 2000 \
-            "Color copied" \
-            "$COLOR"
-
-        exit 0
-        ;;
-
     *)
-        echo "Usage: $0 {full|region|window|color|edit ID}"
+        echo "Usage: $0 {full|region|window|color|edit ID|copy-path ID}"
         exit 1
         ;;
 esac
 
-
 # Also copy screenshot itself to clipboard
 wl-copy --type image/png < "$FILE"
-
 
 # ---------------------------------------------------------
 # Mako notification
@@ -109,6 +126,13 @@ wl-copy --type image/png < "$FILE"
 
 (
     flock -x 9 || exit 1
+
+    # Fixed-size preview tile: the screenshot is fitted inside and centered, so the
+    # image never overflows the notification and the padding around it is always equal.
+    THUMB="$RUNTIME/screenshot-notification-preview.png"
+    magick "$FILE" -resize "${PREVIEW_W}x${PREVIEW_H}>" \
+        -background "$overlay" -gravity center -extent "${PREVIEW_W}x${PREVIEW_H}" \
+        "$THUMB" 2>/dev/null || THUMB="$FILE"
 
     OLD_ID=""
     if [[ -f "$ID_FILE" ]]; then
@@ -118,6 +142,7 @@ wl-copy --type image/png < "$FILE"
     REPLACE_ARGS=()
     if [[ "$OLD_ID" =~ ^[0-9]+$ ]]; then
         REPLACE_ARGS=(-r "$OLD_ID")
+        rm -f "$RUNTIME/screenshot-notification-$OLD_ID.path"
     fi
 
     NEW_ID="$(
@@ -125,10 +150,10 @@ wl-copy --type image/png < "$FILE"
             -p \
             "${REPLACE_ARGS[@]}" \
             -a "Screenshot" \
-            -i "$FILE" \
+            -i "$THUMB" \
             -t 6000 \
             "Screenshot saved" \
-            "$FILE"
+            "${FILE/#$HOME/\~}"
     )" || exit 1
 
     [[ "$NEW_ID" =~ ^[0-9]+$ ]] || exit 1
