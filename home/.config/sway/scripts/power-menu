@@ -19,7 +19,7 @@ menu() {
 row() { printf '%s   %s' "$1" "$2"; }  # row ICON LABEL
 
 sleep_menu() {
-    local current lid selected=0 i pick
+    local current lid selected=0 pick
     current=$("$idle_mode" status)
     # mode_row STATUS_PREFIX ICON LABEL HINT: the active mode gets a check mark.
     local -a rows=() prefixes=(normal screen-only awake 'suspend-after 15m' 'suspend-after 30m' 'suspend-after 60m')

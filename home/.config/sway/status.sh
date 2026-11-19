@@ -107,7 +107,7 @@ state_file="${XDG_STATE_HOME:-$HOME/.local/state}/idle-mode/mode"
 while true; do
   # Colors follow the active theme (bin/theme); fall back to Rose Pine main.
   . "$HOME/.config/theme/palette.sh" 2>/dev/null ||
-    { text="#e0def4" subtle="#908caa" muted="#6e6a86" foam="#9ccfd8" iris="#c4a7e7" rose="#ebbcba" gold="#f6c177" love="#eb6f92" pine="#31748f"; }
+    { subtle="#908caa" foam="#9ccfd8" iris="#c4a7e7" gold="#f6c177" love="#eb6f92" pine="#31748f"; }
 
   read_memory
   get_interface
