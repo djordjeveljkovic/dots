@@ -372,6 +372,7 @@ client.placeholder      $base   $base     $muted   $base   $base
 # Read `man 5 sway-bar` for more information about this section.
 bar {
     position bottom
+    font pango:GoogleSansCode Nerd Font 10
 
     status_command ~/.config/sway/status.sh
     # When the status_command prints a new line to stdout, swaybar updates.
@@ -379,14 +380,14 @@ bar {
     # status_command while date +'%X %d/%m/%Y'; do sleep 1; done
 
     colors {
-        background         $surface
+        background         $base
         statusline         $text
         separator          $hlmed
 
         # class             border    background  text
         focused_workspace   $overlay   $overlay     $text
-        active_workspace    $surface   $surface     $subtle
-        inactive_workspace  $surface   $surface     $muted
+        active_workspace    $base      $base        $subtle
+        inactive_workspace  $base      $base        $muted
         urgent_workspace    $love   $love     $base
         binding_mode        $gold   $gold     $base
     }
