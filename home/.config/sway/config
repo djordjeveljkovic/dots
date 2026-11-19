@@ -311,44 +311,42 @@ bindsym $mod+Ctrl+p exec ~/.config/sway/scripts/screenshot window
 bindsym $mod+Shift+p exec ~/.config/sway/scripts/screenshot color
 
 # ─────────────────────────────────────────────
-# Chromium-based browsers (Helium, Chromium): floating dialogs
+# Chromium-based browsers (Helium, Chromium, Chrome): floating dialogs
 # ─────────────────────────────────────────────
 
 # File chooser / save dialogs
-for_window [app_id="(?i)^(chromium|helium)" title="(?i)^(save|open|choose).*"] \
+for_window [app_id="(?i)^(chromium|helium|google-chrome)" title="(?i)^(save|open|choose).*"] \
     floating enable, \
     resize set width 70 ppt height 75 ppt, \
     move position center
 
 # Print
-for_window [app_id="(?i)^(chromium|helium)" title="(?i)^(print|page setup).*"] \
+for_window [app_id="(?i)^(chromium|helium|google-chrome)" title="(?i)^(print|page setup).*"] \
     floating enable, \
     resize set width 70 ppt height 80 ppt, \
     move position center
 
 # Task Manager
-for_window [app_id="(?i)^(chromium|helium)" title="(?i)^task manager"] \
+for_window [app_id="(?i)^(chromium|helium|google-chrome)" title="(?i)^task manager"] \
     floating enable, \
     resize set width 60 ppt height 65 ppt, \
     move position center
 
 # Detached DevTools
-for_window [app_id="(?i)^(chromium|helium)" title="(?i)^devtools"] \
+for_window [app_id="(?i)^(chromium|helium|google-chrome)" title="(?i)^devtools"] \
     floating enable, \
     resize set width 75 ppt height 80 ppt, \
     move position center
 
 # Picture-in-picture
-for_window [app_id="(?i)^(chromium|helium)" title="(?i)^picture.?in.?picture$"] \
+for_window [app_id="(?i)^(chromium|helium|google-chrome)" title="(?i)^picture.?in.?picture$"] \
     floating enable, \
     resize set width 480 px height 270 px, \
     sticky enable
 
-# for signin
-for_window [app_id="(?i)^(chromium|helium)" title="(?i)^(sign in|singin).*"] \
-    floating enable, \
-    resize set width 60 ppt height 65 ppt, \
-    move position center
+# Sign-in popups float; a sign-in page in a normal tab does not.
+# A for_window rule would also fire on a title change, so a script watches new windows instead.
+exec_always --no-startup-id ~/.config/sway/scripts/browser-popups
 
 for_window [app_id="Bitwarden"] \
     floating enable, \

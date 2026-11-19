@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# web-app URL: open URL as a standalone app window in the installed Chromium-based browser.
+# Order: $WEB_APP_BROWSER, Google Chrome, Helium, Chromium. Used by ~/.local/share/applications/webapp-*.desktop.
+set -eu
+url=${1:?usage: web-app URL}
+for b in ${WEB_APP_BROWSER:-} google-chrome-stable helium-browser chromium; do
+    command -v "$b" >/dev/null && exec "$b" --app="$url"
+done
+notify-send -a web-app 'Web app' 'No Chromium-based browser installed (Chrome, Helium or Chromium).'
+exit 1

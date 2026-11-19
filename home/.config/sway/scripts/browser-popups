@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Float browser sign-in popups, but never the main browser window.
+# A sway for_window rule also fires when an existing window's title changes, so
+# a sign-in page opened in a normal tab used to float the whole browser. This
+# watcher only floats windows that were created a moment ago (a popup that
+# window.open() made), and leaves windows that only navigated to a sign-in page alone.
+set -u
+
+LOCK="${XDG_RUNTIME_DIR}/sway-browser-popups.lock"
+exec 9>"$LOCK"
+flock -n 9 || exit 0
+
+BROWSERS='^(chromium|helium|google-chrome|brave-browser|firefox|zen)'
+TITLES='^(sign in|signin|sign-in|log in|login)'
+WINDOW=4 # seconds after creation during which a matching title floats the window
+
+declare -A born=()
+
+swaymsg -t subscribe -m '["window"]' |
+    jq --unbuffered -r '
+        select(.change == "new" or .change == "title" or .change == "close") |
+        [.change, (.container.id | tostring), (.container.app_id // ""), (.container.name // "")] | @tsv
+    ' |
+    while IFS=$'\t' read -r change id app title; do
+        now=${EPOCHREALTIME%.*}
+        case "$change" in
+            close) unset "born[$id]"; continue ;;
+            new) born[$id]=$now ;;
+        esac
+        [[ -n ${born[$id]:-} ]] || continue
+        if (( now - born[$id] > WINDOW )); then unset "born[$id]"; continue; fi
+        shopt -s nocasematch
+        if [[ $app =~ $BROWSERS && $title =~ $TITLES ]]; then
+            unset "born[$id]"
+            swaymsg -q "[con_id=$id] floating enable, resize set width 60 ppt height 65 ppt, move position center"
+        fi
+        shopt -u nocasematch
+    done
