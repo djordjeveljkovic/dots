@@ -33,6 +33,14 @@ ncdu
 btop
 vim
 
+# Dev helpers (moved out of the dev profile; nothing in dots uses them)
+just
+entr
+inotify-tools
+pv
+progress
+diff-so-fancy
+
 # AUR (paru -S NAME):
 # android-studio antigravity google-chrome protonup-qt-bin sunbeam-bin posting calcure gcc14
 # php80 php80-cli php80-fpm php80-curl php80-gd php80-mbstring php80-mysql php80-openssl php80-pdo php80-phar

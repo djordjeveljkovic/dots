@@ -1,11 +1,7 @@
 # dev: programming. Language runtimes come from mise (home/.config/mise), not from here.
 arduino-cli
 composer
-diff-so-fancy
-entr
 forgejo-cli
-inotify-tools
-just
 lazydocker
 lazygit
 # headers for building PHP with mise
@@ -15,14 +11,10 @@ re2c
 mariadb-clients
 podman
 postgresql-libs
-progress
-pv
 rustup
 shellcheck
 # API requests: slumber (TUI, YAML collection per project) + xh (quick CLI)
 slumber
 tokei
 uv
-# shows which key sway receives, for writing bindings
-wev
 xh
