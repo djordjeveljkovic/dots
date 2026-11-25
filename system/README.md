@@ -14,6 +14,7 @@ sudo bin/boot-setup --apply  # apply, back up, rebuild the UKI (mkinitcpio -P)
 | `tty-login.in` | `/usr/local/lib/dot/tty-login` (755) | tty1 screen: header and `Password:` centered for the console size, then `exec login` |
 | `issue.in` | `/etc/issue` | short Rose Pine login header for the other ttys |
 | `kernel/cmdline.add` | appended to `/etc/kernel/cmdline` | quiet boot (failures still shown) and Rose Pine console colors |
+| `hosts/<hostname>/cmdline.add` | appended after the above | per-machine hardware workarounds (laptop-pc: amdgpu PSR off) |
 | `vconsole.font` | `FONT=` in `/etc/vconsole.conf` | console font, needs `terminus-font` |
 | `boot/splash.bmp` (you add it) | `/etc/kernel/splash.bmp` + `--splash` in `/etc/mkinitcpio.d/linux.preset` | image systemd-stub shows before the kernel |
 

@@ -1,0 +1,4 @@
+# laptop-pc kernel parameters, appended after system/kernel/cmdline.add by bin/boot-setup.
+# Renoir iGPU (drives eDP-1): disable Panel Self Refresh. With PSR on, the panel keeps
+# showing stale/black rectangles and tears in every app (terminal, GTK, browsers, games).
+amdgpu.dcdebugmask=0x10

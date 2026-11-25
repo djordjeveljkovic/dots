@@ -75,6 +75,11 @@ stage /etc/issue "$tmp/issue" "login header (/etc/issue)" || true
 # "splash" is dropped: it starts Plymouth, which would cover the stub's splash image.
 cmdline=/etc/kernel/cmdline
 mapfile -t adds < <(sed '/^[[:space:]]*\(#.*\)\?$/d' "$sys/kernel/cmdline.add")
+# Per-machine extras (hardware workarounds): hosts/<hostname>/cmdline.add
+host=$(hostnamectl hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo unknown)
+if [[ -f "$dot_dir/hosts/$host/cmdline.add" ]]; then
+    mapfile -t -O "${#adds[@]}" adds < <(sed '/^[[:space:]]*\(#.*\)\?$/d' "$dot_dir/hosts/$host/cmdline.add")
+fi
 if [[ -f "$cmdline" ]]; then read -r -a current < "$cmdline"; else read -r -a current < /proc/cmdline; fi
 keep=()
 for param in "${current[@]}"; do
