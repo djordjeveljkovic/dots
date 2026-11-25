@@ -35,6 +35,12 @@ apply() {
         gsettings set org.gnome.desktop.interface gtk-theme "$gtk_theme" || true
         gsettings set org.gnome.desktop.interface color-scheme "$color_scheme" || true
     fi
+    # libadwaita (GTK4) apps ignore gtk-theme; they only load ~/.config/gtk-4.0/gtk.css.
+    local gtk4_css="/usr/share/themes/$gtk_theme/gtk-4.0/gtk.css"
+    if [[ -f "$gtk4_css" ]]; then
+        mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
+        ln -sfn "$gtk4_css" "${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0/gtk.css"
+    fi
     command -v notify-send >/dev/null && notify-send -a theme -t 2000 "Theme" "$name" || true
     echo "theme: $name"
 }
