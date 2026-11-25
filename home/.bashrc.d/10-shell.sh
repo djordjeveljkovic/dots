@@ -3,6 +3,7 @@
 HISTCONTROL=ignoreboth
 HISTSIZE=32768
 HISTFILESIZE=$HISTSIZE
+GTK_THEME=rose-pine-gtk
 shopt -s histappend
 
 git_branch() {
