@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Monitor/screen setup for sway: resolution, refresh rate, scale, rotation, position, on/off.
+#
+#   display                         menu (fuzzel), also on $mod+Ctrl+m
+#   display list                    outputs with their current and available modes
+#   display mode OUT WxH[@HZ]       e.g. display mode HDMI-A-1 1920x1080@60
+#   display scale OUT N             e.g. display scale HDMI-A-1 1.25
+#   display rotate OUT 0|90|180|270
+#   display pos OUT X Y             e.g. display pos HDMI-A-1 1920 0 (right of a 1920 px wide screen)
+#   display on|off OUT
+#   display save                    keep the current setup after a restart (~/.config/sway-host/outputs.conf)
+#   display reset                   delete the saved setup (sway falls back to its defaults after a reload)
+#
+# OUT is a sway output name from `display list` (HDMI-A-1, eDP-1, DP-1, ...).
+# A menu change asks "Keep?" and reverts by itself after 15 seconds, so a black screen fixes itself.
+set -euo pipefail
+
+save_file=${XDG_CONFIG_HOME:-$HOME/.config}/sway-host/outputs.conf
+font='GoogleSansCode Nerd Font:size=13'
+revert_after=15
+
+usage() { sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }
+die() { printf 'display: %s\n' "$1" >&2; notify "$1"; exit 1; }
+notify() { command -v notify-send >/dev/null && notify-send -a display -t 3000 "Display" "$1" || true; }
+outputs_json() { swaymsg -r -t get_outputs; }
+msg() { swaymsg "$@" >/dev/null || die "swaymsg $* failed"; }
+
+# Snapshot of one output as sway commands, used to undo a change.
+output_state() {
+    outputs_json | jq -r --arg o "$1" '.[] | select(.name == $o) |
+        if .active then
+            "output \(.name) enable mode \(.current_mode.width)x\(.current_mode.height)@\(.current_mode.refresh / 1000)Hz scale \(.scale) transform \(.transform) position \(.rect.x) \(.rect.y)"
+        else "output \(.name) disable" end'
+}
+
+list() {
+    outputs_json | jq -r '.[] |
+        "\(.name)  \(.make) \(.model)  " +
+        (if .active then
+            "\(.current_mode.width)x\(.current_mode.height)@\(.current_mode.refresh / 1000 | . * 100 | round / 100)Hz scale \(.scale) \(.transform) at \(.rect.x),\(.rect.y)"
+         else "OFF" end),
+        "  modes: " + ([.modes[] | "\(.width)x\(.height)@\(.refresh / 1000 | . * 100 | round / 100)"] | unique_by(.) | join("  "))'
+}
+
+save() {
+    mkdir -p -- "$(dirname -- "$save_file")"
+    {
+        printf '# Written by `display save` on %s. Edit with `display`, or delete with `display reset`.\n' "$(date '+%F %T')"
+        printf '# Outputs are matched by make/model/serial, so the setup follows the monitor to another port.\n'
+        outputs_json | jq -r '.[] |
+            "output \"\(.make) \(.model) \(.serial)\" " +
+            (if .active then
+                "mode \(.current_mode.width)x\(.current_mode.height)@\(.current_mode.refresh / 1000)Hz scale \(.scale) transform \(.transform) position \(.rect.x) \(.rect.y)"
+             else "disable" end)'
+    } > "$save_file"
+    printf 'Saved to %s\n' "$save_file"
+    notify "Saved: $save_file"
+}
+
+# ---- menu ----
+menu() {  # menu PROMPT LINES... -> prints the chosen line
+    local prompt=$1; shift
+    printf '%s\n' "$@" | fuzzel --dmenu --font="$font" --prompt="$prompt  " --lines=$(( $# > 15 ? 15 : $# )) \
+        --width=48 --horizontal-pad=18 --vertical-pad=14 --inner-pad=10 --line-height=28
+}
+
+# Apply a change from the menu; revert unless confirmed within $revert_after seconds.
+try_change() {
+    local out=$1 before; shift
+    before=$(output_state "$out")
+    msg "$@"
+    local answer
+    answer=$(printf 'Keep\nRevert\n' | timeout "$revert_after" fuzzel --dmenu --font="$font" \
+        --prompt="Keep? (reverts in ${revert_after}s)  " --lines=2 --width=40 || true)
+    if [[ "$answer" == Keep ]]; then
+        save >/dev/null
+        notify "Kept and saved"
+    else
+        msg "$before"
+        notify "Reverted"
+    fi
+}
+
+interactive() {
+    local -a names
+    mapfile -t names < <(outputs_json | jq -r '.[].name')
+    (( ${#names[@]} )) || die 'no outputs found'
+    local out=${names[0]}
+    if (( ${#names[@]} > 1 )); then
+        local -a rows
+        mapfile -t rows < <(outputs_json | jq -r '.[] | "\(.name)  \(.make) \(.model)" + (if .active then "" else "  (off)" end)')
+        out=$(menu 'Monitor' "${rows[@]}") || exit 0
+        out=${out%%  *}
+    fi
+
+    local action
+    action=$(menu "$out" 'Resolution / refresh rate' 'Scale' 'Rotate' 'Position' 'Turn on' 'Turn off' 'Save current setup' 'Show info') || exit 0
+    case "$action" in
+        Resolution*)
+            local -a modes; local pick
+            mapfile -t modes < <(outputs_json | jq -r --arg o "$out" '.[] | select(.name == $o) | .modes
+                | sort_by(-.width, -.height, -.refresh) | .[] | "\(.width)x\(.height)@\(.refresh / 1000 | . * 1000 | round / 1000)Hz"' | awk '!seen[$0]++')
+            pick=$(menu 'Mode' "${modes[@]}") || exit 0
+            try_change "$out" output "$out" enable mode "$pick" ;;
+        Scale)
+            local s; s=$(menu 'Scale' 1 1.25 1.5 1.75 2) || exit 0
+            try_change "$out" output "$out" scale "$s" ;;
+        Rotate)
+            local r; r=$(menu 'Rotate' normal 90 180 270) || exit 0
+            try_change "$out" output "$out" transform "$r" ;;
+        Position)
+            local p; p=$(menu 'Position X Y (type it, e.g. 1920 0)' '0 0' '1920 0' '-1920 0' '0 1080' '0 -1080') || exit 0
+            [[ "$p" =~ ^-?[0-9]+\ -?[0-9]+$ ]] || die "bad position: $p"
+            try_change "$out" output "$out" position $p ;;
+        'Turn on')  try_change "$out" output "$out" enable ;;
+        'Turn off')
+            (( ${#names[@]} > 1 )) || die 'refusing to turn off the only monitor'
+            try_change "$out" output "$out" disable ;;
+        Save*) save ;;
+        Show*) notify "$(list)" ;;
+    esac
+}
+
+[[ -n "${SWAYSOCK:-}" ]] || export SWAYSOCK=$(ls /run/user/"$(id -u)"/sway-ipc.*.sock 2>/dev/null | head -n1)
+cmd=${1:-menu}; shift || true
+case "$cmd" in
+    menu) interactive ;;
+    list) list ;;
+    mode)   (( $# == 2 )) || { usage; exit 2; }; m=$2; [[ "$m" == *@* && "$m" != *Hz ]] && m+=Hz; msg output "$1" enable mode "$m" ;;
+    scale)  (( $# == 2 )) || { usage; exit 2; }; msg output "$1" scale "$2" ;;
+    rotate) (( $# == 2 )) || { usage; exit 2; }; t=$2; [[ "$t" == 0 ]] && t=normal; msg output "$1" transform "$t" ;;
+    pos)    (( $# == 3 )) || { usage; exit 2; }; msg output "$1" position "$2" "$3" ;;
+    on)     (( $# == 1 )) || { usage; exit 2; }; msg output "$1" enable ;;
+    off)    (( $# == 1 )) || { usage; exit 2; }; msg output "$1" disable ;;
+    save) save ;;
+    reset) rm -f -- "$save_file"; echo "Removed $save_file (run: swaymsg reload)" ;;
+    -h|--help|help) usage ;;
+    *) usage; exit 2 ;;
+esac
