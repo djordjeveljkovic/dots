@@ -21,7 +21,7 @@ set $right l
 set $term uwsm app -- alacritty
 # Your preferred application launcher
 set $menu fuzzel --launch-prefix='uwsm app --'
-set $browser uwsm app -- helium-browser
+set $browser uwsm app -- google-chrome-stable
 
 # Tell uwsm sway is ready and export sway's env to systemd/dbus
 exec uwsm finalize SWAYSOCK I3SOCK XCURSOR_SIZE XCURSOR_THEME
@@ -423,6 +423,8 @@ for_window [app_id="Yazi"] floating enable, resize set width 1100 px height 750 
 bindsym $mod+Ctrl+n exec ~/.config/sway/scripts/panel network
 bindsym $mod+Ctrl+b exec ~/.config/sway/scripts/panel bluetooth
 bindsym $mod+Ctrl+a exec ~/.config/sway/scripts/panel audio
+# Monitors: resolution, refresh rate, scale, rotation, position (~/.dot/bin/display, saves to ~/.config/sway-host/outputs.conf)
+bindsym $mod+Ctrl+m exec ~/.dot/bin/display
 for_window [app_id="^panel-"] floating enable, resize set width 900 px height 560 px, move position center
 for_window [app_id="^clipboard-history$"] floating enable, resize set width 80 ppt height 70 ppt, move position center
 
